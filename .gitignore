@@ -1,3 +1,5 @@
 **/*.html
 mockdata
 **/.#*
+/build/
+__pycache__/

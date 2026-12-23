@@ -38,7 +38,7 @@ COLUMNS:
     DataType: string
     Function: uuid
   - IDX: 07
-    Name: live_session_id
+    Name: live_session_id_2
     DataType: string
     Function: uuid
   - IDX: 08
