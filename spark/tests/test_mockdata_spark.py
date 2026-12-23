@@ -5,6 +5,7 @@ import json
 import re
 import sys
 import uuid
+from collections import Counter
 from datetime import date
 from pathlib import Path
 
@@ -31,7 +32,8 @@ def spark():
     from pyspark.sql import SparkSession
 
     session = (SparkSession.builder.master("local[2]").config("spark.ui.enabled", "false")
-               .config("spark.sql.session.timeZone", "UTC").getOrCreate())
+               .config("spark.sql.session.timeZone", "UTC")
+               .config("spark.sql.codegen.wholeStage", "false").getOrCreate())
     yield session
     session.stop()
 
@@ -100,6 +102,26 @@ def test_string_functions(spark):
     for v in values_of(spark, col("Function: IPADDR")):
         octets = [int(o) for o in v.split(".")]
         assert len(octets) == 4 and 1 <= octets[0] <= 254 and max(octets) <= 255
+
+
+@pytest.mark.parametrize("length", [1, 6, 7, 120, m.MAX_UNROLLED_LETTERS, 1000])
+def test_random_string_length_and_distribution(spark, length):
+    body = f"Function: RandomString, Parameters: [{{key: min, value: {length}}}, {{key: max, value: {length}}}]"
+    got = values_of(spark, col(body), rows=3000)
+    assert {len(v) for v in got} == {length}
+    if length >= 6:
+        assert len(set(got)) == 3000
+        counts = Counter("".join(got))
+        expected = 3000 * length / 52
+        # Chi-square with 51 degrees of freedom: above 110 has probability around 1e-6.
+        assert sum((counts[c] - expected) ** 2 / expected for c in m.LETTERS) < 110
+
+
+def test_long_string_loop_matches_unrolled(spark, monkeypatch):
+    body = "Function: RandomString, Parameters: [{key: min, value: 50}, {key: max, value: 60}]"
+    unrolled = values_of(spark, col(body), rows=50)
+    monkeypatch.setattr(m, "MAX_UNROLLED_LETTERS", 0)
+    assert values_of(spark, col(body), rows=50) == unrolled
 
 
 def test_decimal(spark):

@@ -285,6 +285,9 @@ aws s3 cp $LOGS/stderr.gz - | gunzip | tail -30
 
 The job has no shuffle and needs little memory; run time falls with the number of
 cores. Each task writes one file, so use `--partitions` to choose the file size.
+The script turns off `spark.sql.codegen.wholeStage`, which makes long strings and
+wide tables several times faster; leave it off. Random strings cost the most per
+row, in proportion to `max`, so keep `max` no longer than needed.
 To cap cost, add for example `--conf spark.dynamicAllocation.maxExecutors=20` to
 `sparkSubmitParameters`.
 
@@ -350,3 +353,5 @@ To add a function without settings, add it to `SIMPLE`; it then also works as a
 template placeholder. For one with settings, write a `parse_*` function and
 register it in `FUNCTIONS`. Build values only from `Draw`, so that they stay
 reproducible.
+
+Changing how a function draws its values changes the data for existing seeds.

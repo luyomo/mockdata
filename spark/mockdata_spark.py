@@ -56,6 +56,10 @@ except ImportError:  # --validate-only works on machines without Spark.
     F = None
 
 LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+# Every two-letter string. Looking up pairs is far cheaper than building single letters.
+LETTER_PAIRS = [a + b for a in LETTERS for b in LETTERS]
+# Longer strings use a loop, which is slower per letter but keeps the generated code small.
+MAX_UNROLLED_LETTERS = 300
 BROWSERS = ["Chrome", "IE", "Safari"]
 ROW = "__mockdata_row_number"  # 1-based row number, dropped before writing
 MAX_BIGINT = 2**63 - 1
@@ -183,12 +187,20 @@ class Draw:
         if high == 0:
             return F.lit("")
         salt = self._salt(tag)
+        pairs = F.split(F.lit(",".join(LETTER_PAIRS)), ",")  # folded to a constant array
 
-        def letter(i):
-            index = F.pmod(F.xxhash64(salt, F.col(ROW), i), F.lit(len(LETTERS)).cast("bigint"))
-            return F.lit(LETTERS).substr(index.cast("int") + F.lit(1), F.lit(1))
+        def six_letters(i):
+            # Three pairs, each from its own 21 bits of one hash.
+            bits = F.xxhash64(salt, F.col(ROW), i)
+            indexes = [F.pmod(F.shiftrightunsigned(bits, 21 * n).bitwiseAND(F.lit(2**21 - 1)),
+                              F.lit(len(LETTER_PAIRS))) for n in range(3)]
+            return F.concat(*[F.element_at(pairs, index.cast("int") + F.lit(1)) for index in indexes])
 
-        text = F.concat_ws("", F.transform(F.sequence(F.lit(1), F.lit(high)), letter))
+        groups = math.ceil(high / 6)
+        if high <= MAX_UNROLLED_LETTERS:
+            text = F.concat(*[six_letters(F.lit(i)) for i in range(1, groups + 1)])
+        else:
+            text = F.concat_ws("", F.transform(F.sequence(F.lit(1), F.lit(groups)), six_letters))
         return text.substr(F.lit(1), self.integer(low, high, tag + "/length").cast("int"))
 
     def uuid4(self, tag: str):
@@ -610,8 +622,12 @@ def _spark_session():
         raise ConfigError("pyspark is not installed; without it only --validate-only with a local --config works")
     from pyspark.sql import SparkSession
 
+    # Whole-stage codegen would put all columns into one Java method. Beyond 8,000 bytes
+    # the JVM never compiles it, which makes long strings and wide tables several times
+    # slower. Without it Spark generates many small methods instead.
     return (SparkSession.builder.appName("mockdata")
-            .config("spark.sql.session.timeZone", "UTC").getOrCreate())
+            .config("spark.sql.session.timeZone", "UTC")
+            .config("spark.sql.codegen.wholeStage", "false").getOrCreate())
 
 
 def run(args: argparse.Namespace) -> Dict[str, Any]:
