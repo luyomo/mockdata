@@ -3,8 +3,8 @@
 `mockdata_spark.py` generates mock rows for **one table** from a **YAML column
 definition** and writes them to S3 as CSV, Parquet, JSON Lines or ORC.
 
-It is the PySpark rewrite of the Go `mockdata` command (`cmd/tidb`). It only
-generates files: TiDB Lightning and every database connection option are gone.
+It replaces the former Go `mockdata` command. It only generates files: TiDB
+Lightning and every database connection option are gone.
 
 | Use it when | Do not use it when |
 |---|---|
@@ -336,7 +336,8 @@ Existing YAML files keep working, but these behaviours changed on purpose:
 | Duplicate column names | Allowed | Error |
 | CSV quoting | Every non-numeric field | Only when necessary |
 
-The Oracle tool (`cmd/oracle`) is a separate program and was not ported.
+The former Go tool for filling Oracle tables was removed and not ported. Both Go
+programs remain in the git history, last present in commit `2146bab`.
 
 ## Development
 
